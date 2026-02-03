@@ -5,6 +5,7 @@ https://developers.openai.com/cookbook/examples/file_search_responses
 
 import os
 import base64
+from pprint import pprint
 
 from openai import OpenAI
 
@@ -58,23 +59,52 @@ fn = "Roman-Pavelka-CV.pdf"
 # upload_single_pdf(fn, vector_store_details["id"])
 
 # Query the vector store
+# NOTE: It did not worked immendiately after creating the vector store
 
 query = "Who is Roman Pavelka?"
 response = client.responses.create(
-    input= query,
+    input=query,
     model="gpt-5.2",
-    tools=[{
-        "type": "file_search",
-        "vector_store_ids": [vector_store_details['id']],
-    }]
+    tools=[
+        {
+            "type": "file_search",
+            "vector_store_ids": [vector_store_details['id']],
+        },
+        {
+            "type": "web_search"  # let's try this as well
+        }
+    ]
 )
 
-# Extract annotations from the response
-annotations = response.output[1].content[0].annotations
-    
-# Get top-k retrieved filenames
-retrieved_files = set([result.filename for result in annotations])
 
-print(f'Files used: {retrieved_files}')
-print('Response:')
-print(response.output[1].content[0].text) # 0 being the filesearch call
+def render_output_item(o) -> str:
+    t = getattr(o, "type", None)
+
+    if t == "message":
+        # assistant message; content is a list of parts (text, refusals, etc.)
+        parts = []
+        for part in getattr(o, "content", []) or []:
+            if getattr(part, "type", None) == "output_text":
+                parts.append(part.text)
+            else:
+                # fallback for other content types
+                parts.append(f"[{getattr(part, 'type', 'unknown_part')}] {part}")
+        return "[Message]\n" + "\n".join(parts).strip()
+
+    if t == "file_search_call":
+        queries = getattr(o, "queries", [])
+        status = getattr(o, "status", None)
+        return f"[File search] status={status} queries={queries}"
+
+    if t == "web_search_call":
+        return f"[Web Search] status={o.status} query={getattr(o, 'query', None)!r}"
+
+    if t == "function_call":
+        return f"[Function Call] {o.name}({o.arguments})"
+
+    # Generic fallback (unknown/new types)
+    return f"[{t or 'unknown'}] {o!r}"
+
+
+for item in response.output:
+    print(render_output_item(item))
