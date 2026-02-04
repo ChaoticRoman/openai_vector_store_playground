@@ -61,10 +61,16 @@ fn = "Roman-Pavelka-CV.pdf"
 # Query the vector store
 # NOTE: It did not worked immendiately after creating the vector store
 
-query = "Who is Roman Pavelka?"
+query = (
+    "Provide story of life of Roman Pavelka. Use information in his CV,"
+    " find there URL of his personal website and check sections of his site as well."
+    " Explain your reasoning in detail.")
+
 response = client.responses.create(
     input=query,
     model="gpt-5.2",
+    text={"verbosity": "high"},
+    reasoning={"effort": "xhigh", "summary": "detailed"},
     tools=[
         {
             "type": "file_search",
@@ -73,7 +79,11 @@ response = client.responses.create(
         {
             "type": "web_search"  # let's try this as well
         }
-    ]
+    ],
+    tool_choice="required",
+    parallel_tool_calls=False,  # to enfoce using the file_search first
+    max_tool_calls=10,
+    include=["web_search_call.action.sources", "file_search_call.results"],
 )
 
 
@@ -89,22 +99,31 @@ def render_output_item(o) -> str:
             else:
                 # fallback for other content types
                 parts.append(f"[{getattr(part, 'type', 'unknown_part')}] {part}")
-        return "[Message]\n" + "\n".join(parts).strip()
+        return ("[Message]\n"
+                + "\n".join(parts).strip())
 
     if t == "file_search_call":
         queries = getattr(o, "queries", [])
         status = getattr(o, "status", None)
-        return f"[File search] status={status} queries={queries}"
+        return ("[File search]\n"
+                f"status={status} queries={queries}")
 
     if t == "web_search_call":
-        return f"[Web Search] status={o.status} query={getattr(o, 'query', None)!r}"
+        return ("[Web Search]\n"
+                f"status={o.status} query={getattr(o, 'query', None)!r}\n"
+                f"query={getattr(o, 'sources', None)!r}")
 
     if t == "function_call":
         return f"[Function Call] {o.name}({o.arguments})"
+
+    if t == "reasoning":
+        return ("[Reasoning]\n"
+                + "\n".join(f"[Summary]\n{s.text}" for s in o.summary).strip())
+
 
     # Generic fallback (unknown/new types)
     return f"[{t or 'unknown'}] {o!r}"
 
 
 for item in response.output:
-    print(render_output_item(item))
+    print(render_output_item(item).strip() + "\n\n")
